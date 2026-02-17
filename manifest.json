@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Quick Note",
+  "version": "1.0",
+  "description": "A simple popup to save quick notes.",
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icon.png"
+  }
+}
