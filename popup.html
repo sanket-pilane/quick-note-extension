@@ -7,30 +7,44 @@
 </head>
 
 <body>
-  <div class="header">
-    <span class="title">Quick Note</span>
-    <button id="theme-toggle">🌓</button>
-  </div>
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
 
-  <div class="tabs">
-    <button id="tab-new" class="active">New Note</button>
-    <button id="tab-history">History</button>
-  </div>
+  <div class="glass-container">
+    <div class="header">
+      <span class="title">Quick Note</span>
+      <button id="theme-toggle">🌓</button>
+    </div>
 
-  <div id="view-create" class="view active-view">
-    <textarea id="note-input" placeholder="Type your note here..."></textarea>
-    <div class="footer">
-      <span id="char-count">0 chars</span>
-      <div class="actions">
-        <button id="paste-btn">Paste</button>
-        <button id="copy-btn">Copy</button>
-        <button id="export-btn">Export</button>
+    <div class="tabs">
+      <button id="tab-new" class="active">New</button>
+      <button id="tab-history">Memories</button>
+    </div>
+
+    <div id="view-create" class="view active-view">
+      <div class="color-picker" id="color-palette">
+        <button class="color-node active-color-node" data-shade="default"
+          style="background-color: var(--color-default);"></button>
+        <button class="color-node" data-shade="red" style="background-color: var(--color-red);"></button>
+        <button class="color-node" data-shade="blue" style="background-color: var(--color-blue);"></button>
+        <button class="color-node" data-shade="green" style="background-color: var(--color-green);"></button>
+      </div>
+      <textarea id="note-input" placeholder="Immortalize your thoughts here..."></textarea>
+
+      <div class="footer">
+        <span id="content-metrics">0 w | 0 c</span>
+        <div class="actions">
+          <button id="paste-btn">Paste</button>
+          <button id="copy-btn">Copy</button>
+          <button id="export-btn">Save As</button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <div id="view-history" class="view">
-    <div id="history-list"></div>
+    <div id="view-history" class="view">
+      <input type="text" id="archive-lens" placeholder="Seek through memories...">
+      <div id="history-list" class="slim-flow"></div>
+    </div>
   </div>
 
   <script src="popup.js"></script>

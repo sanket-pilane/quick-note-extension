@@ -1,6 +1,6 @@
 const activeDraftBuffer = document.getElementById('note-input');
-const charCount = document.getElementById('char-count');
-const themeToggle = document.getElementById('theme-toggle');
+const contentMetrics = document.getElementById('content-metrics');
+const uiThemeManager = document.getElementById('theme-toggle');
 const copyBtn = document.getElementById('copy-btn');
 const exportBtn = document.getElementById('export-btn');
 const pasteBtn = document.getElementById('paste-btn');
@@ -10,20 +10,48 @@ const tabHistory = document.getElementById('tab-history');
 const viewCreate = document.getElementById('view-create');
 const viewHistory = document.getElementById('view-history');
 const historyListContainer = document.getElementById('history-list');
+const archiveLens = document.getElementById('archive-lens');
+
+const colorNodes = document.querySelectorAll('.color-node');
 
 let writeDelayTimer;
 let currentBufferId = null;
+let noteColorPalette = 'default';
 
-chrome.storage.local.get(['theme'], (result) => {
-  if (result.theme === 'dark') {
+chrome.storage.local.get(['theme'], (envVars) => {
+  if (envVars.theme === 'dark') {
     document.documentElement.setAttribute('data-theme', 'dark');
   }
 });
 
-function applyBufferMetrics() {
+function applyColorToPalette(shade) {
+  noteColorPalette = shade;
+  document.body.setAttribute('data-cat', shade);
+
+  colorNodes.forEach(knob => {
+    if (knob.dataset.shade === shade) {
+      knob.classList.add('active-color-node');
+    } else {
+      knob.classList.remove('active-color-node');
+    }
+  });
+}
+
+colorNodes.forEach(node => {
+  node.addEventListener('click', (e) => {
+    applyColorToPalette(e.target.dataset.shade);
+    if (activeDraftBuffer.value.trim().length > 0) {
+      handleDataPersistence();
+    }
+  });
+});
+
+function contentObserver() {
   activeDraftBuffer.focus();
-  const currentLength = activeDraftBuffer.value.length;
-  charCount.textContent = `${currentLength} chars`;
+  const rawText = activeDraftBuffer.value;
+  const cCount = rawText.length;
+  const wCount = rawText.trim() === '' ? 0 : rawText.trim().split(/\s+/).length;
+  contentMetrics.textContent = `${wCount} w | ${cCount} c`;
 }
 
 chrome.storage.local.get(['storedArchives', 'lastActiveId'], (payload) => {
@@ -33,9 +61,12 @@ chrome.storage.local.get(['storedArchives', 'lastActiveId'], (payload) => {
     if (freshDraft) {
       activeDraftBuffer.value = freshDraft.content;
       currentBufferId = freshDraft.id;
+      applyColorToPalette(freshDraft.categoryColor || 'default');
     }
+  } else {
+    applyColorToPalette('default');
   }
-  applyBufferMetrics();
+  contentObserver();
 });
 
 function handleDataPersistence() {
@@ -48,7 +79,8 @@ function handleDataPersistence() {
       archivesCollection.unshift({
         id: currentBufferId,
         content: presentText,
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        categoryColor: noteColorPalette
       });
     } else if (currentBufferId) {
       const idx = archivesCollection.findIndex(item => item.id === currentBufferId);
@@ -56,9 +88,11 @@ function handleDataPersistence() {
         if (presentText.trim().length === 0) {
           archivesCollection.splice(idx, 1);
           currentBufferId = null;
+          applyColorToPalette('default');
         } else {
           archivesCollection[idx].content = presentText;
           archivesCollection[idx].timestamp = Date.now();
+          archivesCollection[idx].categoryColor = noteColorPalette;
           const movingItem = archivesCollection.splice(idx, 1)[0];
           archivesCollection.unshift(movingItem);
         }
@@ -68,30 +102,49 @@ function handleDataPersistence() {
   });
 }
 
-function renderHistoryList() {
+function processSearchFiltration(query, dataArray) {
+  const sanitized = query.toLowerCase().trim();
+  if (sanitized === '') return dataArray;
+
+  const matches = [];
+  for (let idx = 0; idx < dataArray.length; idx++) {
+    const subject = dataArray[idx];
+    if (subject.content.toLowerCase().indexOf(sanitized) !== -1) {
+      matches.push(subject);
+    }
+  }
+  return matches;
+}
+
+function renderHistoryList(filterTerm = '') {
   chrome.storage.local.get(['storedArchives'], (layerWrapper) => {
     const historicalEntries = layerWrapper.storedArchives || [];
+    const refinedEntries = processSearchFiltration(filterTerm, historicalEntries);
+
     historyListContainer.innerHTML = '';
 
-    if (historicalEntries.length === 0) {
+    if (refinedEntries.length === 0) {
       const emptyIndicator = document.createElement('div');
-      emptyIndicator.textContent = 'No archives found.';
+      emptyIndicator.textContent = filterTerm ? 'No matching memories.' : 'No archives found.';
       emptyIndicator.style.opacity = '0.5';
       emptyIndicator.style.fontSize = '13px';
+      emptyIndicator.style.textAlign = 'center';
+      emptyIndicator.style.marginTop = '20px';
       historyListContainer.appendChild(emptyIndicator);
       return;
     }
 
-    historicalEntries.forEach(record => {
+    refinedEntries.forEach(record => {
       const nodeBlock = document.createElement('div');
       nodeBlock.className = 'history-item';
+      nodeBlock.dataset.shade = record.categoryColor || 'default';
 
       const briefNode = document.createElement('div');
-      briefNode.className = 'history-item-preview';
-      briefNode.textContent = record.content.replace(/\n/g, ' ').substring(0, 50) || 'Empty string';
+      briefNode.className = 'history-preview';
+      briefNode.textContent = record.content.replace(/\n/g, ' ').substring(0, 60) || 'Empty string';
 
       const timeNode = document.createElement('div');
-      timeNode.className = 'history-item-time';
+      timeNode.className = 'history-time';
       const parsedMoment = new Date(record.timestamp);
       timeNode.textContent = `${parsedMoment.toLocaleDateString()} ${parsedMoment.toLocaleTimeString()}`;
 
@@ -101,7 +154,8 @@ function renderHistoryList() {
       nodeBlock.addEventListener('click', () => {
         currentBufferId = record.id;
         activeDraftBuffer.value = record.content;
-        applyBufferMetrics();
+        applyColorToPalette(record.categoryColor || 'default');
+        contentObserver();
         tabNew.click();
       });
 
@@ -110,9 +164,13 @@ function renderHistoryList() {
   });
 }
 
+archiveLens.addEventListener('input', (e) => {
+  renderHistoryList(e.target.value);
+});
+
 activeDraftBuffer.addEventListener('input', () => {
   clearTimeout(writeDelayTimer);
-  applyBufferMetrics();
+  contentObserver();
   writeDelayTimer = setTimeout(handleDataPersistence, 500);
 });
 
@@ -121,7 +179,7 @@ tabNew.addEventListener('click', () => {
   tabHistory.classList.remove('active');
   viewCreate.classList.add('active-view');
   viewHistory.classList.remove('active-view');
-  applyBufferMetrics();
+  contentObserver();
 });
 
 tabHistory.addEventListener('click', () => {
@@ -131,11 +189,13 @@ tabHistory.addEventListener('click', () => {
   viewCreate.classList.remove('active-view');
   currentBufferId = null;
   activeDraftBuffer.value = '';
-  applyBufferMetrics();
+  applyColorToPalette('default');
+  archiveLens.value = '';
+  contentObserver();
   renderHistoryList();
 });
 
-themeToggle.addEventListener('click', () => {
+uiThemeManager.addEventListener('click', () => {
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   if (isDark) {
     document.documentElement.removeAttribute('data-theme');
@@ -151,7 +211,7 @@ async function clipboardSnatcher() {
     const grabbedMaterial = await navigator.clipboard.readText();
     if (grabbedMaterial) {
       activeDraftBuffer.value += grabbedMaterial;
-      applyBufferMetrics();
+      contentObserver();
       handleDataPersistence();
     }
   } catch (err) { }
