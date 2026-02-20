@@ -1,22 +1,39 @@
 <!DOCTYPE html>
 <html>
+
 <head>
   <meta charset="UTF-8">
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
   <div class="header">
     <span class="title">Quick Note</span>
     <button id="theme-toggle">🌓</button>
   </div>
-  <textarea id="note-input" placeholder="Type your note here..."></textarea>
-  <div class="footer">
-    <span id="char-count">0 chars</span>
-    <div class="actions">
-      <button id="copy-btn">Copy</button>
-      <button id="export-btn">Export</button>
+
+  <div class="tabs">
+    <button id="tab-new" class="active">New Note</button>
+    <button id="tab-history">History</button>
+  </div>
+
+  <div id="view-create" class="view active-view">
+    <textarea id="note-input" placeholder="Type your note here..."></textarea>
+    <div class="footer">
+      <span id="char-count">0 chars</span>
+      <div class="actions">
+        <button id="paste-btn">Paste</button>
+        <button id="copy-btn">Copy</button>
+        <button id="export-btn">Export</button>
+      </div>
     </div>
   </div>
+
+  <div id="view-history" class="view">
+    <div id="history-list"></div>
+  </div>
+
   <script src="popup.js"></script>
 </body>
+
 </html>
