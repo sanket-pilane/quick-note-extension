@@ -169,6 +169,11 @@ body {
   margin-bottom: 20px;
 }
 
+.header-tools {
+  display: flex;
+  gap: 12px;
+}
+
 .title {
   color: var(--text-primary);
   font-size: 20px;
@@ -176,12 +181,81 @@ body {
   letter-spacing: -0.5px;
 }
 
-#theme-toggle {
+#theme-toggle,
+#ai-key-toggle {
   background: none;
   border: none;
-  font-size: 20px;
+  font-size: 18px;
   cursor: pointer;
   padding: 0;
+  opacity: 0.8;
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+#theme-toggle:hover,
+#ai-key-toggle:hover {
+  opacity: 1;
+}
+
+.hidden-drawer {
+  display: flex;
+  flex-direction: column;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  margin-bottom: 0;
+  transition: height 0.3s, margin-bottom 0.3s, opacity 0.3s;
+}
+
+.hidden-drawer.open {
+  height: 60px;
+  margin-bottom: 20px;
+  opacity: 1;
+}
+
+.key-input-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+#gemini-key-input {
+  flex-grow: 1;
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  margin: 0;
+}
+
+#save-key-btn {
+  background: var(--btn-bg);
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.status-indicator {
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  margin-top: 6px;
+  height: 14px;
+}
+
+.status-good {
+  color: var(--cat-green);
+}
+
+.status-bad {
+  color: var(--cat-red);
 }
 
 .tabs {
@@ -211,17 +285,23 @@ body {
   display: none;
   flex-direction: column;
   flex-grow: 1;
-  height: calc(100% - 100px);
+  height: calc(100% - 130px);
 }
 
 .active-view {
   display: flex;
 }
 
+.toolbar-flex {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
 .color-picker {
   display: flex;
   gap: 10px;
-  margin-bottom: 16px;
 }
 
 .color-node {
@@ -242,6 +322,88 @@ body {
   border-color: var(--text-primary);
 }
 
+#mic-btn {
+  background: var(--btn-bg);
+  border: 1px solid var(--border-light);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transition: transform 0.2s, background 0.3s, box-shadow 0.3s;
+}
+
+.mic-on {
+  background: var(--cat-red) !important;
+  color: white;
+  animation: pulseMic 1.5s infinite;
+}
+
+@keyframes pulseMic {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.4);
+  }
+
+  70% {
+    box-shadow: 0 0 0 10px rgba(255, 59, 48, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0);
+  }
+}
+
+.mic-error {
+  animation: shakeMic 0.4s cubic-bezier(.36, .07, .19, .97) both;
+}
+
+@keyframes shakeMic {
+
+  10%,
+  90% {
+    transform: translate3d(-1px, 0, 0);
+  }
+
+  20%,
+  80% {
+    transform: translate3d(2px, 0, 0);
+  }
+
+  30%,
+  50%,
+  70% {
+    transform: translate3d(-4px, 0, 0);
+  }
+
+  40%,
+  60% {
+    transform: translate3d(4px, 0, 0);
+  }
+}
+
+.textarea-wrapper {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  transition: box-shadow 0.3s;
+}
+
+.processing-glow {
+  box-shadow: 0 0 20px rgba(0, 122, 255, 0.4), inset 0 0 10px rgba(0, 122, 255, 0.2);
+  border-color: var(--cat-blue) !important;
+}
+
+.error-glow {
+  box-shadow: 0 0 20px rgba(255, 59, 48, 0.4), inset 0 0 10px rgba(255, 59, 48, 0.2);
+  border-color: var(--cat-red) !important;
+}
+
 textarea {
   flex-grow: 1;
   background: var(--input-bg);
@@ -252,8 +414,10 @@ textarea {
   font-family: inherit;
   font-size: 14px;
   resize: none;
-  margin-bottom: 16px;
+  margin: 0;
   transition: border-color 0.2s, background 0.2s;
+  position: relative;
+  z-index: 2;
 }
 
 textarea::placeholder {
@@ -298,7 +462,8 @@ textarea:focus {
   background: var(--btn-hover);
 }
 
-input[type="text"] {
+input[type="text"],
+input[type="password"] {
   background: var(--input-bg);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -312,7 +477,8 @@ input[type="text"] {
   transition: border-color 0.2s, background 0.2s;
 }
 
-input[type="text"]:focus {
+input[type="text"]:focus,
+input[type="password"]:focus {
   outline: none;
   border-color: var(--border-focus);
 }
@@ -406,4 +572,19 @@ input[type="text"]:focus {
   height: 16px;
   cursor: se-resize;
   background: linear-gradient(-45deg, transparent 40%, var(--border-strong) 40%, var(--border-strong) 50%, transparent 50%, transparent 60%, var(--border-strong) 60%, var(--border-strong) 70%, transparent 70%);
+}
+
+.progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 4px;
+  width: 0;
+  background: linear-gradient(90deg, #007aff, #34c759);
+  transition: width 0.4s ease, background-color 0.4s ease;
+  z-index: 1000;
+}
+
+.progress-bar.error {
+  background: #ff3b30;
 }

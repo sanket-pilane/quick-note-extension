@@ -13,7 +13,18 @@
   <div class="main-card">
     <div class="header">
       <span class="title">Quick Note</span>
-      <button id="theme-toggle">🌓</button>
+      <div class="header-tools">
+        <button id="ai-key-toggle">🗝️</button>
+        <button id="theme-toggle">🌓</button>
+      </div>
+    </div>
+
+    <div id="ai-key-drawer" class="hidden-drawer">
+      <div class="key-input-row">
+        <input type="password" id="gemini-key-input" placeholder="Gemini API Key...">
+        <button id="save-key-btn">Save</button>
+      </div>
+      <div id="api-status" class="status-indicator"></div>
     </div>
 
     <div class="tabs">
@@ -22,14 +33,19 @@
     </div>
 
     <div id="view-create" class="view active-view">
-      <div class="color-picker" id="color-palette">
-        <button class="color-node active-color-node" data-shade="default" style="background-color: #8e8e93;"></button>
-        <button class="color-node" data-shade="red" style="background-color: #ff3b30;"></button>
-        <button class="color-node" data-shade="blue" style="background-color: #007aff;"></button>
-        <button class="color-node" data-shade="green" style="background-color: #34c759;"></button>
+      <div class="toolbar-flex">
+        <div class="color-picker" id="color-palette">
+          <button class="color-node active-color-node" data-shade="default" style="background-color: #8e8e93;"></button>
+          <button class="color-node" data-shade="red" style="background-color: #ff3b30;"></button>
+          <button class="color-node" data-shade="blue" style="background-color: #007aff;"></button>
+          <button class="color-node" data-shade="green" style="background-color: #34c759;"></button>
+        </div>
+        <button id="mic-btn" class="mic-off">🎙️</button>
       </div>
 
-      <textarea id="note-input" placeholder="Immortalize your thoughts here..."></textarea>
+      <div class="textarea-wrapper">
+        <textarea id="note-input" placeholder="Immortalize your thoughts here..."></textarea>
+      </div>
 
       <div class="footer">
         <span id="content-metrics">0 w | 0 c</span>
@@ -45,6 +61,8 @@
       <input type="text" id="archive-lens" placeholder="Seek through memories...">
       <div id="history-list" class="slim-flow"></div>
     </div>
+
+    <div class="progress-bar" id="gemini-progress-bar"></div>
 
     <div id="resize-handle"></div>
   </div>

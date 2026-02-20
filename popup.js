@@ -13,12 +13,28 @@ const historyListContainer = document.getElementById('history-list');
 const archiveLens = document.getElementById('archive-lens');
 const dimensionBuffer = document.getElementById('resize-handle');
 
+const aiKeyToggle = document.getElementById('ai-key-toggle');
+const aiKeyDrawer = document.getElementById('ai-key-drawer');
+const geminiKeyInput = document.getElementById('gemini-key-input');
+const saveKeyBtn = document.getElementById('save-key-btn');
+const micBtn = document.getElementById('mic-btn');
+const apiStatusField = document.getElementById('api-status');
+
 const colorNodes = document.querySelectorAll('.color-node');
 
 let writeDelayTimer;
 let currentBufferId = null;
 let noteColorPalette = 'default';
 let activeResizeState = false;
+
+let geminiSecretKey = '';
+let isRecordingManager = false;
+let audioCaptureEngine = null;
+let debounceController = null;
+let lastDeterminedText = '';
+let processingOrchestrator = false;
+
+let debounceQueue = [];
 
 function applyStoredScaling() {
   chrome.storage.local.get(['popupWidth', 'popupHeight'], (params) => {
@@ -65,9 +81,13 @@ window.addEventListener('mouseup', () => {
   }
 });
 
-chrome.storage.local.get(['theme'], (envVars) => {
+chrome.storage.local.get(['theme', 'geminiKey'], (envVars) => {
   if (envVars.theme === 'dark') {
     document.documentElement.setAttribute('data-theme', 'dark');
+  }
+  if (envVars.geminiKey) {
+    geminiSecretKey = envVars.geminiKey;
+    geminiKeyInput.value = geminiSecretKey;
   }
 });
 
@@ -94,8 +114,7 @@ colorNodes.forEach(node => {
 });
 
 function contentObserver() {
-  activeDraftBuffer.focus();
-  const rawText = activeDraftBuffer.value;
+  const rawText = activeDraftBuffer.value || '';
   const cCount = rawText.length;
   const wCount = rawText.trim() === '' ? 0 : rawText.trim().split(/\s+/).length;
   contentMetrics.textContent = `${wCount} w | ${cCount} c`;
@@ -108,6 +127,7 @@ chrome.storage.local.get(['storedArchives', 'lastActiveId'], (payload) => {
     if (freshDraft) {
       activeDraftBuffer.value = freshDraft.content;
       currentBufferId = freshDraft.id;
+      lastDeterminedText = freshDraft.content;
       applyColorToPalette(freshDraft.categoryColor || 'default');
     }
   } else {
@@ -207,6 +227,7 @@ function renderHistoryList(filterTerm = '') {
             if (currentBufferId === record.id) {
               currentBufferId = null;
               activeDraftBuffer.value = '';
+              lastDeterminedText = '';
               applyColorToPalette('default');
               contentObserver();
             }
@@ -221,6 +242,7 @@ function renderHistoryList(filterTerm = '') {
       nodeBlock.addEventListener('click', () => {
         currentBufferId = record.id;
         activeDraftBuffer.value = record.content;
+        lastDeterminedText = record.content;
         applyColorToPalette(record.categoryColor || 'default');
         contentObserver();
         tabNew.click();
@@ -238,6 +260,7 @@ archiveLens.addEventListener('input', (e) => {
 activeDraftBuffer.addEventListener('input', () => {
   clearTimeout(writeDelayTimer);
   contentObserver();
+  lastDeterminedText = activeDraftBuffer.value;
   writeDelayTimer = setTimeout(handleDataPersistence, 500);
 });
 
@@ -269,11 +292,275 @@ uiThemeManager.addEventListener('click', () => {
   }
 });
 
+aiKeyToggle.addEventListener('click', () => {
+  aiKeyDrawer.classList.toggle('open');
+});
+
+async function healthCheckRequest(keyParam) {
+  apiStatusField.textContent = 'Verifying...';
+  apiStatusField.className = 'status-indicator';
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${keyParam}`;
+  const payload = {
+    contents: [{ parts: [{ text: "Respond with OK." }] }]
+  };
+
+  try {
+    const probeCall = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    console.log('Health check response:', probeCall);
+
+    if (probeCall.ok) {
+      uiStateEmitter('System Ready', true);
+    } else {
+      const errorDetails = await probeCall.json();
+      console.error('Health check error details:', errorDetails);
+      uiStateEmitter(`Invalid Key: ${errorDetails.error.message}`, false);
+    }
+  } catch (err) {
+    console.error('Health check network error:', err);
+    uiStateEmitter(`Network Error: ${err.message}`, false);
+  }
+}
+
+function uiStateEmitter(msg, isGood) {
+  apiStatusField.textContent = msg;
+  if (isGood) {
+    apiStatusField.className = 'status-indicator status-good';
+  } else {
+    apiStatusField.className = 'status-indicator status-bad';
+  }
+}
+
+function isValidApiKey(key) {
+  const apiKeyPattern = /^[A-Za-z0-9_-]{39}$/; // Example pattern for API keys
+  return apiKeyPattern.test(key);
+}
+
+saveKeyBtn.addEventListener('click', () => {
+  const typedVal = geminiKeyInput.value.trim();
+  if (!isValidApiKey(typedVal)) {
+    alert('Invalid API key format. Please check and try again.');
+    return;
+  }
+  if (typedVal.length > 5) {
+    geminiSecretKey = typedVal;
+    chrome.storage.local.set({ geminiKey: geminiSecretKey }, () => {
+      healthCheckRequest(geminiSecretKey);
+    });
+  }
+});
+
+function localIntentGuard(transcriptChunk) {
+  const normChunk = transcriptChunk.toLowerCase().trim();
+  let bypassNetwork = false;
+
+  if (/(clear all|delete all)/i.test(normChunk)) {
+    lastDeterminedText = '';
+    bypassNetwork = true;
+  } else if (/(new line|next line)/i.test(normChunk)) {
+    lastDeterminedText += '\n';
+    bypassNetwork = true;
+  } else if (/(delete last word)/i.test(normChunk)) {
+    const bits = lastDeterminedText.trim().split(/\s+/);
+    bits.pop();
+    lastDeterminedText = bits.join(' ') + ' ';
+    bypassNetwork = true;
+  } else if (/(capitalize all)/i.test(normChunk)) {
+    lastDeterminedText = lastDeterminedText.toUpperCase();
+    bypassNetwork = true;
+  } else if (/(lowercase all)/i.test(normChunk)) {
+    lastDeterminedText = lastDeterminedText.toLowerCase();
+    bypassNetwork = true;
+  }
+
+  return bypassNetwork;
+}
+
+async function dispatchToGemini(finalSegment) {
+  if (!geminiSecretKey || processingOrchestrator) {
+    debounceQueue.push(finalSegment);
+    return;
+  }
+
+  processingOrchestrator = true;
+  updateInterfaceState('start');
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiSecretKey}`;
+  const payload = {
+    contents: [{
+      parts: [{
+        text: `You are an Intelligent Note Assistant. Refine the following dictated chunk natively or execute semantic commands strictly on this chunk. Return ONLY the final updated chunk. No conversational filler, no markdown.
+        
+DICTATED CHUNK:
+"${finalSegment}"`
+      }]
+    }]
+  };
+
+  try {
+    const rawCall = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (rawCall.ok) {
+      const data = await rawCall.json();
+      const resultString = data.candidates[0]?.content?.parts[0]?.text?.trim();
+      handleAssistantResponse(resultString, finalSegment, null);
+    } else {
+      const errorDetails = await rawCall.json();
+      console.error('Gemini API Error:', errorDetails);
+      updateInterfaceState('error');
+    }
+  } catch (err) {
+    console.error('Network Error:', err);
+    updateInterfaceState('error');
+  } finally {
+    processingOrchestrator = false;
+    updateInterfaceState('complete');
+    if (debounceQueue.length > 0) {
+      const nextSegment = debounceQueue.shift();
+      executeAIPolish(nextSegment);
+    }
+  }
+}
+
+function handleAssistantResponse(refinedSegment, originalSegment, errorStatus) {
+  processingOrchestrator = false;
+  activeDraftBuffer.classList.remove('processing-glow');
+
+  if (errorStatus) {
+    activeDraftBuffer.classList.add('error-glow');
+    activeDraftBuffer.title = errorStatus;
+  } else if (refinedSegment && refinedSegment.length > 0) {
+    activeDraftBuffer.title = "";
+
+    const targetPattern = originalSegment.trim();
+    if (targetPattern.length > 0 && lastDeterminedText.endsWith(targetPattern)) {
+      lastDeterminedText = lastDeterminedText.substring(0, lastDeterminedText.length - targetPattern.length) + refinedSegment;
+    }
+  }
+
+  activeDraftBuffer.value = lastDeterminedText;
+  handleDataPersistence();
+  contentObserver();
+}
+
+async function interfaceCoordinator() {
+  if (isRecordingManager) {
+    isRecordingManager = false;
+    micBtn.classList.remove('mic-on');
+    if (audioCaptureEngine) {
+      audioCaptureEngine.stop();
+    }
+    return;
+  }
+
+  if (!('webkitSpeechRecognition' in window)) {
+    alert('Speech recognition is not supported in this browser. Please use a supported browser like Chrome.');
+    return;
+  }
+
+  const hasPermission = await requestMicrophonePermission();
+  if (!hasPermission) {
+    alert('Microphone access is required to use the voice note feature. Please grant microphone permissions in your browser settings.');
+    return;
+  }
+
+  if (!geminiSecretKey) {
+    micBtn.classList.remove('mic-error');
+    void micBtn.offsetWidth;
+    micBtn.classList.add('mic-error');
+    aiKeyDrawer.classList.add('open');
+    return;
+  }
+
+  isRecordingManager = true;
+  micBtn.classList.add('mic-on');
+
+  if (!audioCaptureEngine) {
+    audioCaptureEngine = new webkitSpeechRecognition();
+    audioCaptureEngine.continuous = true;
+    audioCaptureEngine.interimResults = true;
+
+    audioCaptureEngine.onresult = (evt) => {
+      let finalChunk = '';
+      let interimChunk = '';
+
+      for (let i = evt.resultIndex; i < evt.results.length; ++i) {
+        if (evt.results[i].isFinal) {
+          finalChunk += evt.results[i][0].transcript;
+        } else {
+          interimChunk += evt.results[i][0].transcript;
+        }
+      }
+
+      renderLiveTranscription(interimChunk, lastDeterminedText);
+
+      if (finalChunk.trim().length > 0) {
+        clearTimeout(debounceController);
+        const capturedNetworkBypass = localIntentGuard(finalChunk);
+
+        if (!capturedNetworkBypass) {
+          lastDeterminedText = `${lastDeterminedText} ${finalChunk.trim()}`.trim();
+          debounceController = setTimeout(() => {
+            executeAIPolish(finalChunk);
+          }, 700);
+        }
+      }
+    };
+
+    audioCaptureEngine.onerror = (error) => {
+      console.error('Speech recognition error:', error);
+      micBtn.classList.add('mic-error');
+      isRecordingManager = false;
+      micBtn.classList.remove('mic-on');
+
+      if (error.error === 'not-allowed') {
+        alert('Microphone access is not allowed. Please check your browser settings and grant microphone permissions to use this feature.');
+      } else {
+        alert(`Speech recognition error: ${error.error}. Please try again.`);
+      }
+    };
+
+    audioCaptureEngine.onend = () => {
+      if (isRecordingManager) {
+        try {
+          audioCaptureEngine.start();
+        } catch (error) {
+          console.error('Error restarting audio capture engine:', error);
+          micBtn.classList.add('mic-error');
+          isRecordingManager = false;
+          micBtn.classList.remove('mic-on');
+        }
+      }
+    };
+  }
+
+  try {
+    audioCaptureEngine.start();
+  } catch (error) {
+    console.error('Error starting audio capture engine:', error);
+    micBtn.classList.add('mic-error');
+    isRecordingManager = false;
+    micBtn.classList.remove('mic-on');
+  }
+}
+
+micBtn.addEventListener('click', interfaceCoordinator);
+
 async function clipboardSnatcher() {
   try {
     const grabbedMaterial = await navigator.clipboard.readText();
     if (grabbedMaterial) {
       activeDraftBuffer.value += grabbedMaterial;
+      lastDeterminedText = activeDraftBuffer.value;
       contentObserver();
       handleDataPersistence();
     }
@@ -302,3 +589,105 @@ exportBtn.addEventListener('click', () => {
     saveAs: true
   });
 });
+
+async function requestMicrophonePermission() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(track => track.stop()); // Immediately stop the stream after permission is granted
+    return true;
+  } catch (error) {
+    console.error('Microphone permission request failed:', error);
+    return false;
+  }
+}
+
+async function initializeVoiceEngine() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(track => track.stop());
+    startVoiceCapture();
+  } catch (err) {
+    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+      chrome.tabs.create({ url: 'permissions.html' });
+    }
+  }
+}
+
+document.getElementById('mic-btn').addEventListener('click', () => {
+  initializeVoiceEngine();
+});
+
+function renderLiveTranscription(interim, final) {
+  const liveVisualizerBuffer = interim || '';
+  const finalText = final || '';
+  activeDraftBuffer.value = `${finalText} ${liveVisualizerBuffer}`.trim();
+}
+
+function updateInterfaceState(state) {
+  const progressBar = document.getElementById('gemini-progress-bar');
+  if (state === 'start') {
+    progressBar.style.width = '0';
+    progressBar.style.transition = 'none';
+    progressBar.offsetHeight; // Trigger reflow
+    progressBar.style.transition = 'width 0.4s ease';
+    progressBar.style.width = '100%';
+  } else if (state === 'complete') {
+    progressBar.style.width = '0';
+  } else if (state === 'error') {
+    progressBar.classList.add('error');
+    setTimeout(() => {
+      progressBar.style.width = '0';
+      progressBar.classList.remove('error');
+    }, 2000);
+  }
+}
+
+async function executeAIPolish(finalSegment) {
+  if (!geminiSecretKey || processingOrchestrator) {
+    debounceQueue.push(finalSegment);
+    return;
+  }
+
+  processingOrchestrator = true;
+  updateInterfaceState('start');
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiSecretKey}`;
+  const payload = {
+    contents: [{
+      parts: [{
+        text: `You are an Intelligent Note Assistant. Refine the following dictated chunk natively or execute semantic commands strictly on this chunk. Return ONLY the final updated chunk. No conversational filler, no markdown.
+        
+DICTATED CHUNK:
+"${finalSegment}"`
+      }]
+    }]
+  };
+
+  try {
+    const rawCall = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (rawCall.ok) {
+      const data = await rawCall.json();
+      const resultString = data.candidates[0]?.content?.parts[0]?.text?.trim();
+      handleAssistantResponse(resultString, finalSegment, null);
+    } else {
+      const errorDetails = await rawCall.json();
+      console.error('Gemini API Error:', errorDetails);
+      updateInterfaceState('error');
+    }
+  } catch (err) {
+    console.error('Network Error:', err);
+    updateInterfaceState('error');
+  } finally {
+    processingOrchestrator = false;
+    updateInterfaceState('complete');
+    if (debounceQueue.length > 0) {
+      const nextSegment = debounceQueue.shift();
+      executeAIPolish(nextSegment);
+    }
+  }
+}
