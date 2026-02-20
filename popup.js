@@ -11,12 +11,59 @@ const viewCreate = document.getElementById('view-create');
 const viewHistory = document.getElementById('view-history');
 const historyListContainer = document.getElementById('history-list');
 const archiveLens = document.getElementById('archive-lens');
+const dimensionBuffer = document.getElementById('resize-handle');
 
 const colorNodes = document.querySelectorAll('.color-node');
 
 let writeDelayTimer;
 let currentBufferId = null;
 let noteColorPalette = 'default';
+let activeResizeState = false;
+
+function applyStoredScaling() {
+  chrome.storage.local.get(['popupWidth', 'popupHeight'], (params) => {
+    if (params.popupWidth && params.popupHeight) {
+      document.body.style.width = params.popupWidth + 'px';
+      document.body.style.height = params.popupHeight + 'px';
+      document.documentElement.style.width = params.popupWidth + 'px';
+      document.documentElement.style.height = params.popupHeight + 'px';
+    }
+  });
+}
+
+applyStoredScaling();
+
+dimensionBuffer.addEventListener('mousedown', (e) => {
+  activeResizeState = true;
+  e.preventDefault();
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (activeResizeState) {
+    let newW = e.clientX;
+    let newH = e.clientY;
+
+    if (newW < 350) newW = 350;
+    if (newW > 800) newW = 800;
+    if (newH < 450) newH = 450;
+    if (newH > 600) newH = 600;
+
+    document.body.style.width = newW + 'px';
+    document.body.style.height = newH + 'px';
+    document.documentElement.style.width = newW + 'px';
+    document.documentElement.style.height = newH + 'px';
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  if (activeResizeState) {
+    activeResizeState = false;
+    chrome.storage.local.set({
+      popupWidth: document.body.offsetWidth,
+      popupHeight: document.body.offsetHeight
+    });
+  }
+});
 
 chrome.storage.local.get(['theme'], (envVars) => {
   if (envVars.theme === 'dark') {
@@ -88,7 +135,6 @@ function handleDataPersistence() {
         if (presentText.trim().length === 0) {
           archivesCollection.splice(idx, 1);
           currentBufferId = null;
-          applyColorToPalette('default');
         } else {
           archivesCollection[idx].content = presentText;
           archivesCollection[idx].timestamp = Date.now();
@@ -148,8 +194,29 @@ function renderHistoryList(filterTerm = '') {
       const parsedMoment = new Date(record.timestamp);
       timeNode.textContent = `${parsedMoment.toLocaleDateString()} ${parsedMoment.toLocaleTimeString()}`;
 
+      const scrubBtn = document.createElement('button');
+      scrubBtn.className = 'delete-btn';
+      scrubBtn.textContent = '×';
+      scrubBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const trimIdx = historicalEntries.findIndex(i => i.id === record.id);
+        if (trimIdx !== -1) {
+          historicalEntries.splice(trimIdx, 1);
+          chrome.storage.local.set({ storedArchives: historicalEntries }, () => {
+            renderHistoryList(archiveLens.value);
+            if (currentBufferId === record.id) {
+              currentBufferId = null;
+              activeDraftBuffer.value = '';
+              applyColorToPalette('default');
+              contentObserver();
+            }
+          });
+        }
+      });
+
       nodeBlock.appendChild(briefNode);
       nodeBlock.appendChild(timeNode);
+      nodeBlock.appendChild(scrubBtn);
 
       nodeBlock.addEventListener('click', () => {
         currentBufferId = record.id;
@@ -187,11 +254,7 @@ tabHistory.addEventListener('click', () => {
   tabNew.classList.remove('active');
   viewHistory.classList.add('active-view');
   viewCreate.classList.remove('active-view');
-  currentBufferId = null;
-  activeDraftBuffer.value = '';
-  applyColorToPalette('default');
   archiveLens.value = '';
-  contentObserver();
   renderHistoryList();
 });
 

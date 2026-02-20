@@ -10,7 +10,7 @@
   <div class="blob blob-1"></div>
   <div class="blob blob-2"></div>
 
-  <div class="glass-container">
+  <div class="main-card">
     <div class="header">
       <span class="title">Quick Note</span>
       <button id="theme-toggle">🌓</button>
@@ -23,12 +23,12 @@
 
     <div id="view-create" class="view active-view">
       <div class="color-picker" id="color-palette">
-        <button class="color-node active-color-node" data-shade="default"
-          style="background-color: var(--color-default);"></button>
-        <button class="color-node" data-shade="red" style="background-color: var(--color-red);"></button>
-        <button class="color-node" data-shade="blue" style="background-color: var(--color-blue);"></button>
-        <button class="color-node" data-shade="green" style="background-color: var(--color-green);"></button>
+        <button class="color-node active-color-node" data-shade="default" style="background-color: #8e8e93;"></button>
+        <button class="color-node" data-shade="red" style="background-color: #ff3b30;"></button>
+        <button class="color-node" data-shade="blue" style="background-color: #007aff;"></button>
+        <button class="color-node" data-shade="green" style="background-color: #34c759;"></button>
       </div>
+
       <textarea id="note-input" placeholder="Immortalize your thoughts here..."></textarea>
 
       <div class="footer">
@@ -45,6 +45,8 @@
       <input type="text" id="archive-lens" placeholder="Seek through memories...">
       <div id="history-list" class="slim-flow"></div>
     </div>
+
+    <div id="resize-handle"></div>
   </div>
 
   <script src="popup.js"></script>
